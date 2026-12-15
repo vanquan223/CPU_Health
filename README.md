@@ -12,6 +12,7 @@ Dải chỉ số có nền trong suốt theo mặc định. Để đổi nền, 
 
 - Bấm nút **–** hoặc chọn **Thu nhỏ vào khay hệ thống** trong menu ở khay để ẩn nút trên thanh tác vụ và tiếp tục xem dải chỉ số.
 - Bấm biểu tượng CPU Health ở khay hoặc chọn **Mở CPU Health** trong menu ở khay để mở lại giao diện đầy đủ.
+- Bật **Hiển thị chỉ số trên thanh tác vụ** trong menu khay để đặt dải ngang bên trái cụm biểu tượng khay của màn hình chính khi thu gọn. Dải vẫn cho chuột bấm xuyên qua. Khi thanh tác vụ thiếu chỗ, app dùng dải dọc ở mép phải.
 - Chọn **Thoát** trong menu ở khay để đóng ứng dụng.
 
 ## Mở widget

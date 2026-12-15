@@ -18,6 +18,9 @@ namespace CpuHealth
         private const int CompactHeight = 144;
         private const int CompactRightInset = 6;
         private const int CompactBottomInset = 56;
+        private const int TaskbarMetricWidth = 57;
+        private const int TaskbarStripHeight = 28;
+        private const int TaskbarGap = 4;
         private const float MinimumWidgetScale = .75f;
         private const int HistorySeconds = 60;
         private static readonly CultureInfo Vietnamese = CultureInfo.GetCultureInfo("vi-VN");
@@ -32,11 +35,17 @@ namespace CpuHealth
         private readonly Dictionary<int, Queue<DiskReading>> diskHistory = new Dictionary<int, Queue<DiskReading>>();
         private readonly Timer metricsTimer = new Timer { Interval = 1000 };
         private readonly Timer temperatureTimer = new Timer { Interval = 5000 };
+        private readonly Timer taskbarOrderTimer = new Timer { Interval = 150 };
         private readonly ToolTip tips = new ToolTip();
         private readonly NotifyIcon trayIcon = new NotifyIcon();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
         private readonly ContextMenuStrip driveMenu = new ContextMenuStrip();
         private readonly ToolStripMenuItem compactTrayItem = new ToolStripMenuItem("Thu nhỏ vào khay hệ thống");
+        private readonly ToolStripMenuItem taskbarStripItem = new ToolStripMenuItem("Hiển thị chỉ số trên thanh tác vụ")
+        {
+            CheckOnClick = true,
+            Checked = TaskbarStrip.LoadPreference()
+        };
         private readonly ToolStripMenuItem transparentBackground = new ToolStripMenuItem("Nền trong suốt")
         {
             Checked = true,
@@ -50,6 +59,7 @@ namespace CpuHealth
         private Point? resizeStart;
         private float resizeStartScale;
         private Rectangle fullBounds;
+        private IntPtr compactTaskbar;
 
         private DiskSnapshot[] disks = new DiskSnapshot[0];
         private DiskSnapshot selectedDisk;
@@ -106,6 +116,7 @@ namespace CpuHealth
             driveMenu.ForeColor = WidgetArt.Text;
             driveMenu.Renderer = new ToolStripProfessionalRenderer(new DriveMenuColors());
             compactTrayItem.Click += (sender, args) => MinimizeToTray();
+            taskbarStripItem.Click += (sender, args) => ToggleTaskbarStrip();
             transparentBackground.Click += (sender, args) => RefreshDisplay();
             trayIcon.Text = Text;
             trayIcon.ContextMenuStrip = trayMenu;
@@ -116,6 +127,7 @@ namespace CpuHealth
             };
             trayMenu.Items.Add("Mở CPU Health", null, (sender, args) => RestoreFromTray());
             trayMenu.Items.Add(compactTrayItem);
+            trayMenu.Items.Add(taskbarStripItem);
             trayMenu.Items.Add(transparentBackground);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("Thoát", null, (sender, args) => Close());
@@ -128,6 +140,7 @@ namespace CpuHealth
 
             metricsTimer.Tick += (sender, args) => RefreshMetrics();
             temperatureTimer.Tick += async (sender, args) => await RefreshTemperature();
+            taskbarOrderTimer.Tick += (sender, args) => KeepTaskbarOrder();
         }
 
         protected override async void OnShown(EventArgs e)
@@ -147,6 +160,7 @@ namespace CpuHealth
             {
                 metricsTimer.Dispose();
                 temperatureTimer.Dispose();
+                taskbarOrderTimer.Dispose();
                 tips.Dispose();
                 trayIcon.Dispose();
                 trayMenu.Dispose();
@@ -167,13 +181,20 @@ namespace CpuHealth
             minimizedToTray = true;
             ShowInTaskbar = false;
             if (compact)
-            {
-                // Reapply the strip size after WinForms recreates the window for the taskbar change.
-                LayoutWidget();
                 RefreshDisplay();
-            }
             else
                 SetCompactMode(true);
+        }
+
+        private void ToggleTaskbarStrip()
+        {
+            if (!TaskbarStrip.SavePreference(taskbarStripItem.Checked))
+                MessageBox.Show("Không thể lưu tùy chọn hiển thị trên thanh tác vụ.", Text,
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (taskbarStripItem.Checked && !minimizedToTray)
+                MinimizeToTray();
+            else
+                RefreshDisplay();
         }
 
         private void RestoreFromTray()
@@ -241,23 +262,22 @@ namespace CpuHealth
 
         private void LayoutWidget()
         {
-            ClientSize = new Size(Scale(compact ? CompactWidth : WidgetWidth), Scale(compact ? CompactHeight : WidgetHeight));
             if (compact)
             {
                 Region = null;
+                return;
             }
-            else
-            {
-                using (GraphicsPath outline = WidgetArt.Round(0, 0, ClientSize.Width, ClientSize.Height, Scale(23)))
-                    Region = new Region(outline);
 
-                LayoutButton(compactButton, 258, 26, 31, 30);
-                LayoutButton(pinButton, 295, 26, 31, 30);
-                LayoutButton(minimizeButton, 332, 26, 31, 30);
-                LayoutButton(closeButton, 369, 26, 31, 30);
-                LayoutButton(driveButton, 310, diskDetails ? 92 : 237, 73, 26);
-                LayoutButton(diskDetailsButton, diskDetails ? 36 : 311, diskDetails ? 92 : 274, diskDetails ? 86 : 72, 25);
-            }
+            ClientSize = new Size(Scale(WidgetWidth), Scale(WidgetHeight));
+            using (GraphicsPath outline = WidgetArt.Round(0, 0, ClientSize.Width, ClientSize.Height, Scale(23)))
+                Region = new Region(outline);
+
+            LayoutButton(compactButton, 258, 26, 31, 30);
+            LayoutButton(pinButton, 295, 26, 31, 30);
+            LayoutButton(minimizeButton, 332, 26, 31, 30);
+            LayoutButton(closeButton, 369, 26, 31, 30);
+            LayoutButton(driveButton, 310, diskDetails ? 92 : 237, 73, 26);
+            LayoutButton(diskDetailsButton, diskDetails ? 36 : 311, diskDetails ? 92 : 274, diskDetails ? 86 : 72, 25);
             Invalidate();
         }
 
@@ -281,7 +301,6 @@ namespace CpuHealth
 
             if (value)
                 fullBounds = Bounds;
-            Rectangle work = Screen.FromRectangle(fullBounds).WorkingArea;
             resizeStart = null;
             Capture = false;
             compact = value;
@@ -292,10 +311,14 @@ namespace CpuHealth
 
             UpdateStyles();
             LayoutWidget();
-            Point preferred = compact
-                ? new Point(work.Right - Width - Scale(CompactRightInset), work.Bottom - Height - Scale(CompactBottomInset))
-                : fullBounds.Location;
-            PlaceInWorkArea(preferred, work);
+            if (!compact)
+            {
+                taskbarOrderTimer.Stop();
+                compactTaskbar = IntPtr.Zero;
+                TopMost = pinButton.Selected;
+                Rectangle work = Screen.FromRectangle(fullBounds).WorkingArea;
+                Location = KeepInWorkArea(fullBounds.Location, Size, work);
+            }
             AccessibleDescription = compact ? "Chế độ thu gọn. Mở CPU Health từ khay hệ thống để hiện đầy đủ." : null;
             UpdateCursor(PointToClient(MousePosition));
             RefreshDisplay();
@@ -309,16 +332,56 @@ namespace CpuHealth
             if (compact)
             {
                 if (IsHandleCreated && Visible && WindowState != FormWindowState.Minimized)
-                    LayeredWindow.Update(Handle, ClientSize, DrawCompact);
+                    RefreshCompactDisplay();
                 return;
             }
             Invalidate();
         }
 
-        private void PlaceInWorkArea(Point preferred, Rectangle work)
+        private void RefreshCompactDisplay()
         {
-            Location = new Point(Math.Max(work.Left, Math.Min(work.Right - Width, preferred.X)),
-                Math.Max(work.Top, Math.Min(work.Bottom - Height, preferred.Y)));
+            Rectangle bounds = Rectangle.Empty;
+            IntPtr taskbar = IntPtr.Zero;
+            bool visible = true;
+            var taskbarSize = new Size(Scale(4 * TaskbarMetricWidth), Scale(TaskbarStripHeight));
+            bool onTaskbar = taskbarStripItem.Checked &&
+                TaskbarStrip.TryGetBounds(taskbarSize, Scale(TaskbarGap), out bounds, out taskbar, out visible);
+            if (!onTaskbar)
+            {
+                if (compactTaskbar != IntPtr.Zero || TopMost != pinButton.Selected)
+                    TopMost = pinButton.Selected;
+                var size = new Size(Scale(CompactWidth), Scale(CompactHeight));
+                Rectangle work = Screen.FromRectangle(fullBounds).WorkingArea;
+                var preferred = new Point(work.Right - size.Width - Scale(CompactRightInset),
+                    work.Bottom - size.Height - Scale(CompactBottomInset));
+                bounds = new Rectangle(KeepInWorkArea(preferred, size, work), size);
+                visible = true;
+            }
+
+            compactTaskbar = onTaskbar ? taskbar : IntPtr.Zero;
+            if (Bounds != bounds)
+                Bounds = bounds;
+            LayeredWindow.Update(Handle, ClientSize, g =>
+            {
+                g.Clear(Color.Transparent);
+                if (visible)
+                    DrawCompact(g, onTaskbar);
+            });
+            taskbarOrderTimer.Enabled = onTaskbar && visible;
+            if (taskbarOrderTimer.Enabled)
+                KeepTaskbarOrder();
+        }
+
+        private void KeepTaskbarOrder()
+        {
+            if (IsHandleCreated && Visible && WindowState != FormWindowState.Minimized && compactTaskbar != IntPtr.Zero)
+                TaskbarStrip.KeepAboveTaskbar(Handle, compactTaskbar);
+        }
+
+        private static Point KeepInWorkArea(Point preferred, Size size, Rectangle work)
+        {
+            return new Point(Math.Max(work.Left, Math.Min(work.Right - size.Width, preferred.X)),
+                Math.Max(work.Top, Math.Min(work.Bottom - size.Height, preferred.Y)));
         }
 
         protected override bool ProcessCmdKey(ref Message message, Keys keyData)
@@ -546,37 +609,55 @@ namespace CpuHealth
             DrawFooter(g);
         }
 
-        private void DrawCompact(Graphics g)
+        private void DrawCompact(Graphics g, bool onTaskbar)
         {
             bool transparent = transparentBackground.Checked;
-            g.Clear(Color.Transparent);
             g.ScaleTransform(dpiScale, dpiScale);
             WidgetArt.Prepare(g);
             if (!transparent)
             {
-                WidgetArt.FillRound(g, WidgetArt.Background, 0, 0, CompactWidth, CompactHeight, 10);
-                WidgetArt.StrokeRound(g, WidgetArt.Border, .5f, .5f, CompactWidth - 1, CompactHeight - 1, 10);
+                int width = onTaskbar ? 4 * TaskbarMetricWidth : CompactWidth;
+                int height = onTaskbar ? TaskbarStripHeight : CompactHeight;
+                WidgetArt.FillRound(g, WidgetArt.Background, 0, 0, width, height, 10);
+                WidgetArt.StrokeRound(g, WidgetArt.Border, .5f, .5f, width - 1, height - 1, 10);
             }
-            DrawCompactMetric(g, 4, Glyph.Cpu, Cpu, cpuPercent, "%", transparent);
-            DrawCompactMetric(g, 38, Glyph.Ram, Ram, memory.HasValue ? memory.Value.Percent : (double?)null, "%", transparent);
-            DrawCompactMetric(g, 72, Glyph.Disk, Disk, CurrentDisk == null ? null : CurrentDisk.Active, "%", transparent);
-            DrawCompactMetric(g, 106, Glyph.Temperature, Heat, temperature == null ? (double?)null : temperature.Celsius, "°C", transparent);
+            DrawCompactMetric(g, 0, Glyph.Cpu, Cpu, cpuPercent, "%", transparent, onTaskbar);
+            DrawCompactMetric(g, 1, Glyph.Ram, Ram, memory.HasValue ? memory.Value.Percent : (double?)null, "%", transparent, onTaskbar);
+            DrawCompactMetric(g, 2, Glyph.Disk, Disk, CurrentDisk == null ? null : CurrentDisk.Active, "%", transparent, onTaskbar);
+            DrawCompactMetric(g, 3, Glyph.Temperature, Heat, temperature == null ? (double?)null : temperature.Celsius, "°C", transparent, onTaskbar);
         }
 
-        private static void DrawCompactMetric(Graphics g, int y, Glyph glyph, Color accent, double? value, string unit, bool transparent)
+        private static void DrawCompactMetric(Graphics g, int index, Glyph glyph, Color accent, double? value, string unit,
+            bool transparent, bool onTaskbar)
         {
             const int iconSize = 16;
-            const int iconX = (CompactWidth - iconSize) / 2;
-            if (transparent)
-                WidgetArt.Icon(g, glyph, WidgetArt.Background, iconX, y, iconSize, 4.2f);
-            WidgetArt.Icon(g, glyph, accent, iconX, y, iconSize);
             string text = value.HasValue ? value.Value.ToString("0", Vietnamese) + unit : "—";
             Color color = value.HasValue ? WidgetArt.Text : WidgetArt.Muted;
-            float textX = (CompactWidth - WidgetArt.Measure(g, text, WidgetArt.Label)) / 2;
-            if (transparent)
-                WidgetArt.WriteOutlined(g, text, WidgetArt.Label, color, textX, y + 16);
+            float textWidth = WidgetArt.Measure(g, text, WidgetArt.Label);
+            float iconX, iconY, textX, textY;
+            if (onTaskbar)
+            {
+                const int spacing = 3;
+                iconX = index * TaskbarMetricWidth + (TaskbarMetricWidth - iconSize - spacing - textWidth) / 2;
+                iconY = (TaskbarStripHeight - iconSize) / 2;
+                textX = iconX + iconSize + spacing;
+                textY = iconY;
+            }
             else
-                WidgetArt.Write(g, text, WidgetArt.Label, color, textX, y + 16);
+            {
+                iconX = (CompactWidth - iconSize) / 2;
+                iconY = 4 + 34 * index;
+                textX = (CompactWidth - textWidth) / 2;
+                textY = iconY + iconSize;
+            }
+
+            if (transparent)
+                WidgetArt.Icon(g, glyph, WidgetArt.Background, iconX, iconY, iconSize, 4.2f);
+            WidgetArt.Icon(g, glyph, accent, iconX, iconY, iconSize);
+            if (transparent)
+                WidgetArt.WriteOutlined(g, text, WidgetArt.Label, color, textX, textY);
+            else
+                WidgetArt.Write(g, text, WidgetArt.Label, color, textX, textY);
         }
 
         private static void DrawHeader(Graphics g)
