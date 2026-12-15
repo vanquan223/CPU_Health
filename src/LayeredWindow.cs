@@ -7,7 +7,8 @@ namespace CpuHealth
 {
     internal static class LayeredWindow
     {
-        public const int ExtendedStyle = 0x00080000; // WS_EX_LAYERED
+        // WS_EX_LAYERED and WS_EX_TRANSPARENT pass mouse input to windows underneath.
+        public const int ClickThroughStyle = 0x00080000 | 0x00000020;
 
         public static bool Update(IntPtr window, Size size, Action<Graphics> draw)
         {

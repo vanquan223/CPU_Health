@@ -2,11 +2,17 @@
 
 Widget giám sát hệ thống dành cho Windows 10 và 11. Giao diện tiếng Việt, ghim trên cùng theo mặc định và có thể kéo bằng vùng tiêu đề.
 
-Bấm nút **Thu gọn** ở thanh tiêu đề hoặc nhấn `Ctrl+M` để chuyển sang thanh nhỏ chỉ hiện biểu tượng và số liệu. Bấm lên thanh nhỏ để trở về chế độ đầy đủ. Giữ và kéo thanh nhỏ để đổi vị trí.
+Bấm nút **Thu gọn** ở thanh tiêu đề hoặc nhấn `Ctrl+M` để hiện dải chỉ số dọc sát mép phải, phía trên thanh tác vụ. Bạn vẫn có thể bấm các nút của ứng dụng khác nằm dưới dải chỉ số.
 
-Thanh thu gọn mặc định có nền trong suốt. Nhấp chuột phải lên thanh và chọn **Nền trong suốt** để bật hoặc tắt. Biểu tượng và số liệu có viền tối để dễ đọc trên nền sáng.
+Dải chỉ số có nền trong suốt theo mặc định. Để đổi nền, nhấp chuột phải vào biểu tượng CPU Health ở khay hệ thống và chọn **Nền trong suốt**.
 
 Ở chế độ đầy đủ, kéo tay nắm ở góc dưới bên phải vào trong để thu nhỏ widget đến 75%. Kéo ra ngoài để trở về kích thước ban đầu.
+
+## Khay hệ thống
+
+- Bấm nút **–** hoặc chọn **Thu nhỏ vào khay hệ thống** trong menu ở khay để ẩn nút trên thanh tác vụ và tiếp tục xem dải chỉ số.
+- Bấm biểu tượng CPU Health ở khay hoặc chọn **Mở CPU Health** trong menu ở khay để mở lại giao diện đầy đủ.
+- Chọn **Thoát** trong menu ở khay để đóng ứng dụng.
 
 ## Mở widget
 

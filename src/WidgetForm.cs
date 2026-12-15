@@ -14,8 +14,10 @@ namespace CpuHealth
     {
         private const int WidgetWidth = 420;
         private const int WidgetHeight = 466;
-        private const int CompactWidth = 244;
-        private const int CompactHeight = 32;
+        private const int CompactWidth = 44;
+        private const int CompactHeight = 144;
+        private const int CompactRightInset = 6;
+        private const int CompactBottomInset = 56;
         private const float MinimumWidgetScale = .75f;
         private const int HistorySeconds = 60;
         private static readonly CultureInfo Vietnamese = CultureInfo.GetCultureInfo("vi-VN");
@@ -31,8 +33,10 @@ namespace CpuHealth
         private readonly Timer metricsTimer = new Timer { Interval = 1000 };
         private readonly Timer temperatureTimer = new Timer { Interval = 5000 };
         private readonly ToolTip tips = new ToolTip();
+        private readonly NotifyIcon trayIcon = new NotifyIcon();
+        private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
         private readonly ContextMenuStrip driveMenu = new ContextMenuStrip();
-        private readonly ContextMenuStrip compactMenu = new ContextMenuStrip();
+        private readonly ToolStripMenuItem compactTrayItem = new ToolStripMenuItem("Thu nhỏ vào khay hệ thống");
         private readonly ToolStripMenuItem transparentBackground = new ToolStripMenuItem("Nền trong suốt")
         {
             Checked = true,
@@ -42,11 +46,10 @@ namespace CpuHealth
         private readonly float dpiScale;
         private float fullScale;
         private bool compact;
+        private bool minimizedToTray;
         private Point? resizeStart;
         private float resizeStartScale;
-        private Point? compactDragStart;
-        private Point compactDragOrigin;
-        private bool compactDragging;
+        private Rectangle fullBounds;
 
         private DiskSnapshot[] disks = new DiskSnapshot[0];
         private DiskSnapshot selectedDisk;
@@ -87,8 +90,8 @@ namespace CpuHealth
                 pinButton.Invalidate();
             };
 
-            minimizeButton = AddButton("Thu nhỏ", Glyph.Minimize, WidgetArt.Background);
-            minimizeButton.Click += (sender, args) => WindowState = FormWindowState.Minimized;
+            minimizeButton = AddButton("Thu nhỏ vào khay hệ thống", Glyph.Minimize, WidgetArt.Background);
+            minimizeButton.Click += (sender, args) => MinimizeToTray();
             closeButton = AddButton("Đóng", Glyph.Close, WidgetArt.Background);
             closeButton.Click += (sender, args) => Close();
 
@@ -102,8 +105,21 @@ namespace CpuHealth
             driveMenu.BackColor = WidgetArt.Card;
             driveMenu.ForeColor = WidgetArt.Text;
             driveMenu.Renderer = new ToolStripProfessionalRenderer(new DriveMenuColors());
-            compactMenu.Items.Add(transparentBackground);
-            transparentBackground.Click += (sender, args) => UpdateCompactAppearance();
+            compactTrayItem.Click += (sender, args) => MinimizeToTray();
+            transparentBackground.Click += (sender, args) => RefreshDisplay();
+            trayIcon.Text = Text;
+            trayIcon.ContextMenuStrip = trayMenu;
+            trayIcon.MouseClick += (sender, args) =>
+            {
+                if (args.Button == MouseButtons.Left)
+                    RestoreFromTray();
+            };
+            trayMenu.Items.Add("Mở CPU Health", null, (sender, args) => RestoreFromTray());
+            trayMenu.Items.Add(compactTrayItem);
+            trayMenu.Items.Add(transparentBackground);
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add("Thoát", null, (sender, args) => Close());
+            trayMenu.Opening += (sender, args) => compactTrayItem.Available = !minimizedToTray;
 
             SetWidgetScale(dpiScale);
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
@@ -116,6 +132,8 @@ namespace CpuHealth
 
         protected override async void OnShown(EventArgs e)
         {
+            trayIcon.Icon = Icon ?? SystemIcons.Application;
+            trayIcon.Visible = true;
             base.OnShown(e);
             RefreshMetrics();
             metricsTimer.Start();
@@ -130,8 +148,9 @@ namespace CpuHealth
                 metricsTimer.Dispose();
                 temperatureTimer.Dispose();
                 tips.Dispose();
+                trayIcon.Dispose();
+                trayMenu.Dispose();
                 driveMenu.Dispose();
-                compactMenu.Dispose();
                 if (diskRead == null)
                     diskMonitor.Dispose();
                 else
@@ -140,16 +159,59 @@ namespace CpuHealth
             base.Dispose(disposing);
         }
 
+        private void MinimizeToTray()
+        {
+            if (minimizedToTray)
+                return;
+
+            minimizedToTray = true;
+            ShowInTaskbar = false;
+            if (compact)
+            {
+                // Reapply the strip size after WinForms recreates the window for the taskbar change.
+                LayoutWidget();
+                RefreshDisplay();
+            }
+            else
+                SetCompactMode(true);
+        }
+
+        private void RestoreFromTray()
+        {
+            minimizedToTray = false;
+            SetCompactMode(false);
+            if (!ShowInTaskbar)
+                ShowInTaskbar = true;
+            if (WindowState == FormWindowState.Minimized)
+                WindowState = FormWindowState.Normal;
+            Show();
+            Activate();
+            RefreshDisplay();
+        }
+
+        protected override bool ShowWithoutActivation { get { return minimizedToTray; } }
+
+        protected override void WndProc(ref Message message)
+        {
+            const int systemCommand = 0x0112; // WM_SYSCOMMAND
+            const int minimize = 0xf020; // SC_MINIMIZE
+            if (message.Msg == systemCommand && (message.WParam.ToInt64() & 0xfff0) == minimize && trayIcon.Visible)
+            {
+                MinimizeToTray();
+                return;
+            }
+            base.WndProc(ref message);
+        }
+
         private float DrawingScale { get { return compact ? dpiScale : fullScale; } }
-        private bool TransparentCompact { get { return compact && transparentBackground.Checked; } }
 
         protected override CreateParams CreateParams
         {
             get
             {
                 CreateParams style = base.CreateParams;
-                if (TransparentCompact)
-                    style.ExStyle |= LayeredWindow.ExtendedStyle;
+                if (compact)
+                    style.ExStyle |= LayeredWindow.ClickThroughStyle;
                 return style;
             }
         }
@@ -180,11 +242,15 @@ namespace CpuHealth
         private void LayoutWidget()
         {
             ClientSize = new Size(Scale(compact ? CompactWidth : WidgetWidth), Scale(compact ? CompactHeight : WidgetHeight));
-            using (GraphicsPath outline = WidgetArt.Round(0, 0, ClientSize.Width, ClientSize.Height, Scale(compact ? 10 : 23)))
-                Region = new Region(outline);
-
-            if (!compact)
+            if (compact)
             {
+                Region = null;
+            }
+            else
+            {
+                using (GraphicsPath outline = WidgetArt.Round(0, 0, ClientSize.Width, ClientSize.Height, Scale(23)))
+                    Region = new Region(outline);
+
                 LayoutButton(compactButton, 258, 26, 31, 30);
                 LayoutButton(pinButton, 295, 26, 31, 30);
                 LayoutButton(minimizeButton, 332, 26, 31, 30);
@@ -202,45 +268,49 @@ namespace CpuHealth
 
         private void ToggleCompactMode()
         {
-            Rectangle previous = Bounds;
-            Rectangle work = Screen.FromRectangle(previous).WorkingArea;
+            if (minimizedToTray)
+                RestoreFromTray();
+            else
+                SetCompactMode(!compact);
+        }
+
+        private void SetCompactMode(bool value)
+        {
+            if (compact == value)
+                return;
+
+            if (value)
+                fullBounds = Bounds;
+            Rectangle work = Screen.FromRectangle(fullBounds).WorkingArea;
             resizeStart = null;
-            compactDragStart = null;
             Capture = false;
-            compact = !compact;
+            compact = value;
             if (compact)
                 driveMenu.Close();
-            ContextMenuStrip = compact ? compactMenu : null;
             foreach (Control button in Controls)
                 button.Visible = !compact;
 
+            UpdateStyles();
             LayoutWidget();
-            PlaceInWorkArea(new Point(previous.Right - Width, previous.Bottom - Height), work);
-            tips.SetToolTip(this, compact ? "Bấm để hiện đầy đủ · Kéo để di chuyển" : null);
-            AccessibleDescription = compact ? "Chế độ thu gọn. Nhấn Enter để hiện đầy đủ." : null;
+            Point preferred = compact
+                ? new Point(work.Right - Width - Scale(CompactRightInset), work.Bottom - Height - Scale(CompactBottomInset))
+                : fullBounds.Location;
+            PlaceInWorkArea(preferred, work);
+            AccessibleDescription = compact ? "Chế độ thu gọn. Mở CPU Health từ khay hệ thống để hiện đầy đủ." : null;
             UpdateCursor(PointToClient(MousePosition));
-            UpdateCompactAppearance();
+            RefreshDisplay();
 
             if (!compact)
                 compactButton.Focus();
         }
 
-        private void UpdateCompactAppearance()
-        {
-            UpdateStyles();
-            RefreshDisplay();
-        }
-
         private void RefreshDisplay()
         {
-            if (TransparentCompact && IsHandleCreated && Visible && WindowState != FormWindowState.Minimized)
+            if (compact)
             {
-                if (LayeredWindow.Update(Handle, ClientSize, DrawTransparentCompact))
-                    return;
-
-                // Keep the compact view usable if Windows cannot create the layered surface.
-                transparentBackground.Checked = false;
-                UpdateStyles();
+                if (IsHandleCreated && Visible && WindowState != FormWindowState.Minimized)
+                    LayeredWindow.Update(Handle, ClientSize, DrawCompact);
+                return;
             }
             Invalidate();
         }
@@ -253,7 +323,7 @@ namespace CpuHealth
 
         protected override bool ProcessCmdKey(ref Message message, Keys keyData)
         {
-            if (keyData == (Keys.Control | Keys.M) || (compact && keyData == Keys.Enter))
+            if (keyData == (Keys.Control | Keys.M))
             {
                 ToggleCompactMode();
                 return true;
@@ -383,20 +453,6 @@ namespace CpuHealth
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (compactDragStart.HasValue)
-            {
-                Point current = PointToScreen(e.Location);
-                int dx = current.X - compactDragStart.Value.X;
-                int dy = current.Y - compactDragStart.Value.Y;
-                Size drag = SystemInformation.DragSize;
-                if (!compactDragging && Math.Abs(dx) < drag.Width / 2 && Math.Abs(dy) < drag.Height / 2)
-                    return;
-
-                compactDragging = true;
-                Cursor = Cursors.SizeAll;
-                Location = new Point(compactDragOrigin.X + dx, compactDragOrigin.Y + dy);
-                return;
-            }
             if (resizeStart.HasValue)
             {
                 Point current = PointToScreen(e.Location);
@@ -414,17 +470,10 @@ namespace CpuHealth
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button != MouseButtons.Left)
+            if (compact || e.Button != MouseButtons.Left)
                 return;
 
-            if (compact)
-            {
-                compactDragStart = PointToScreen(e.Location);
-                compactDragOrigin = Location;
-                compactDragging = false;
-                Capture = true;
-            }
-            else if (IsResizeGrip(e.Location))
+            if (IsResizeGrip(e.Location))
             {
                 resizeStart = PointToScreen(e.Location);
                 resizeStartScale = fullScale;
@@ -441,31 +490,20 @@ namespace CpuHealth
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button != MouseButtons.Left || (!resizeStart.HasValue && !compactDragStart.HasValue))
+            if (e.Button != MouseButtons.Left || !resizeStart.HasValue)
                 return;
 
-            bool expand = compactDragStart.HasValue && !compactDragging && ClientRectangle.Contains(e.Location);
             resizeStart = null;
-            compactDragStart = null;
             Capture = false;
-            if (expand)
-                ToggleCompactMode();
-            else
-            {
-                Point pointer = PointToScreen(e.Location);
-                if (compact)
-                    PlaceInWorkArea(Location, Screen.FromPoint(pointer).WorkingArea);
-                UpdateCursor(PointToClient(pointer));
-            }
+            UpdateCursor(e.Location);
         }
 
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
-            if (!Capture && (resizeStart.HasValue || compactDragStart.HasValue))
+            if (!Capture && resizeStart.HasValue)
             {
                 resizeStart = null;
-                compactDragStart = null;
                 UpdateCursor(PointToClient(MousePosition));
             }
         }
@@ -477,28 +515,23 @@ namespace CpuHealth
 
         private void UpdateCursor(Point point)
         {
-            if (compact)
-                Cursor = Cursors.Hand;
+            if (!compact && IsResizeGrip(point))
+                Cursor = Cursors.SizeNWSE;
+            else if (!compact && ClientRectangle.Contains(point) && point.Y < Scale(77))
+                Cursor = Cursors.SizeAll;
             else
-                Cursor = IsResizeGrip(point) ? Cursors.SizeNWSE :
-                ClientRectangle.Contains(point) && point.Y < Scale(77) ? Cursors.SizeAll : Cursors.Default;
+                Cursor = Cursors.Default;
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (TransparentCompact)
+            if (compact)
                 return;
 
             Graphics g = e.Graphics;
             g.ScaleTransform(DrawingScale, DrawingScale);
             WidgetArt.Prepare(g);
-            if (compact)
-            {
-                WidgetArt.StrokeRound(g, WidgetArt.Border, .5f, .5f, CompactWidth - 1, CompactHeight - 1, 10);
-                DrawCompact(g, false);
-                return;
-            }
             WidgetArt.StrokeRound(g, WidgetArt.Border, .5f, .5f, WidgetWidth - 1, WidgetHeight - 1, 23);
             DrawHeader(g);
             if (diskDetails)
@@ -513,34 +546,37 @@ namespace CpuHealth
             DrawFooter(g);
         }
 
-        private void DrawTransparentCompact(Graphics g)
+        private void DrawCompact(Graphics g)
         {
-            // A nonzero alpha preserves drag and click handling between the metrics.
-            g.Clear(Color.FromArgb(1, Color.Black));
+            bool transparent = transparentBackground.Checked;
+            g.Clear(Color.Transparent);
             g.ScaleTransform(dpiScale, dpiScale);
             WidgetArt.Prepare(g);
-            DrawCompact(g, true);
+            if (!transparent)
+            {
+                WidgetArt.FillRound(g, WidgetArt.Background, 0, 0, CompactWidth, CompactHeight, 10);
+                WidgetArt.StrokeRound(g, WidgetArt.Border, .5f, .5f, CompactWidth - 1, CompactHeight - 1, 10);
+            }
+            DrawCompactMetric(g, 4, Glyph.Cpu, Cpu, cpuPercent, "%", transparent);
+            DrawCompactMetric(g, 38, Glyph.Ram, Ram, memory.HasValue ? memory.Value.Percent : (double?)null, "%", transparent);
+            DrawCompactMetric(g, 72, Glyph.Disk, Disk, CurrentDisk == null ? null : CurrentDisk.Active, "%", transparent);
+            DrawCompactMetric(g, 106, Glyph.Temperature, Heat, temperature == null ? (double?)null : temperature.Celsius, "°C", transparent);
         }
 
-        private void DrawCompact(Graphics g, bool transparent)
+        private static void DrawCompactMetric(Graphics g, int y, Glyph glyph, Color accent, double? value, string unit, bool transparent)
         {
-            DrawCompactMetric(g, 9, Glyph.Cpu, Cpu, cpuPercent, "%", transparent);
-            DrawCompactMetric(g, 66, Glyph.Ram, Ram, memory.HasValue ? memory.Value.Percent : (double?)null, "%", transparent);
-            DrawCompactMetric(g, 123, Glyph.Disk, Disk, CurrentDisk == null ? null : CurrentDisk.Active, "%", transparent);
-            DrawCompactMetric(g, 180, Glyph.Temperature, Heat, temperature == null ? (double?)null : temperature.Celsius, "°C", transparent);
-        }
-
-        private static void DrawCompactMetric(Graphics g, int x, Glyph glyph, Color accent, double? value, string unit, bool transparent)
-        {
+            const int iconSize = 16;
+            const int iconX = (CompactWidth - iconSize) / 2;
             if (transparent)
-                WidgetArt.Icon(g, glyph, WidgetArt.Background, x, 8, 16, 4.2f);
-            WidgetArt.Icon(g, glyph, accent, x, 8, 16);
+                WidgetArt.Icon(g, glyph, WidgetArt.Background, iconX, y, iconSize, 4.2f);
+            WidgetArt.Icon(g, glyph, accent, iconX, y, iconSize);
             string text = value.HasValue ? value.Value.ToString("0", Vietnamese) + unit : "—";
             Color color = value.HasValue ? WidgetArt.Text : WidgetArt.Muted;
+            float textX = (CompactWidth - WidgetArt.Measure(g, text, WidgetArt.Label)) / 2;
             if (transparent)
-                WidgetArt.WriteOutlined(g, text, WidgetArt.Label, color, x + 20, 6);
+                WidgetArt.WriteOutlined(g, text, WidgetArt.Label, color, textX, y + 16);
             else
-                WidgetArt.Write(g, text, WidgetArt.Label, color, x + 20, 6);
+                WidgetArt.Write(g, text, WidgetArt.Label, color, textX, y + 16);
         }
 
         private static void DrawHeader(Graphics g)
