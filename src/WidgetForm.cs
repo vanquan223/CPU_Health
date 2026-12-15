@@ -36,9 +36,11 @@ namespace CpuHealth
         private readonly Timer metricsTimer = new Timer { Interval = 1000 };
         private readonly Timer temperatureTimer = new Timer { Interval = 5000 };
         private readonly Timer taskbarOrderTimer = new Timer { Interval = 150 };
+        private TranslationController translation;
         private readonly ToolTip tips = new ToolTip();
         private readonly NotifyIcon trayIcon = new NotifyIcon();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
+        private readonly ToolStripMenuItem startupItem = new ToolStripMenuItem("Khởi động cùng Windows");
         private readonly ContextMenuStrip driveMenu = new ContextMenuStrip();
         private readonly ToolStripMenuItem compactTrayItem = new ToolStripMenuItem("Thu nhỏ vào khay hệ thống");
         private readonly ToolStripMenuItem taskbarStripItem = new ToolStripMenuItem("Hiển thị chỉ số trên thanh tác vụ")
@@ -129,9 +131,16 @@ namespace CpuHealth
             trayMenu.Items.Add(compactTrayItem);
             trayMenu.Items.Add(taskbarStripItem);
             trayMenu.Items.Add(transparentBackground);
+            trayMenu.Items.Add("Cài đặt dịch…", null, (sender, args) => translation.ShowSettings());
+            trayMenu.Items.Add(startupItem);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("Thoát", null, (sender, args) => Close());
-            trayMenu.Opening += (sender, args) => compactTrayItem.Available = !minimizedToTray;
+            trayMenu.Opening += (sender, args) =>
+            {
+                compactTrayItem.Available = !minimizedToTray;
+                RefreshStartupOption();
+            };
+            startupItem.Click += (sender, args) => ToggleStartup();
 
             SetWidgetScale(dpiScale);
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
@@ -147,6 +156,7 @@ namespace CpuHealth
         {
             trayIcon.Icon = Icon ?? SystemIcons.Application;
             trayIcon.Visible = true;
+            translation = new TranslationController(this, trayIcon);
             base.OnShown(e);
             RefreshMetrics();
             metricsTimer.Start();
@@ -161,6 +171,8 @@ namespace CpuHealth
                 metricsTimer.Dispose();
                 temperatureTimer.Dispose();
                 taskbarOrderTimer.Dispose();
+                if (translation != null)
+                    translation.Dispose();
                 tips.Dispose();
                 trayIcon.Dispose();
                 trayMenu.Dispose();
@@ -211,6 +223,21 @@ namespace CpuHealth
         }
 
         protected override bool ShowWithoutActivation { get { return minimizedToTray; } }
+
+        private void RefreshStartupOption()
+        {
+            bool? enabled = WindowsStartup.IsEnabled();
+            startupItem.Enabled = enabled.HasValue;
+            startupItem.Checked = enabled.GetValueOrDefault();
+        }
+
+        private void ToggleStartup()
+        {
+            if (!WindowsStartup.TrySetEnabled(!startupItem.Checked, Application.ExecutablePath))
+                MessageBox.Show("Không thể đổi tùy chọn khởi động cùng Windows.", Text,
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            RefreshStartupOption();
+        }
 
         protected override void WndProc(ref Message message)
         {

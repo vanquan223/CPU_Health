@@ -8,12 +8,24 @@ Dải chỉ số có nền trong suốt theo mặc định. Để đổi nền, 
 
 Ở chế độ đầy đủ, kéo tay nắm ở góc dưới bên phải vào trong để thu nhỏ widget đến 75%. Kéo ra ngoài để trở về kích thước ban đầu.
 
-## Khay hệ thống
+## Khay hệ thống và khởi động cùng Windows
 
 - Bấm nút **–** hoặc chọn **Thu nhỏ vào khay hệ thống** trong menu ở khay để ẩn nút trên thanh tác vụ và tiếp tục xem dải chỉ số.
 - Bấm biểu tượng CPU Health ở khay hoặc chọn **Mở CPU Health** trong menu ở khay để mở lại giao diện đầy đủ.
 - Bật **Hiển thị chỉ số trên thanh tác vụ** trong menu khay để đặt dải ngang bên trái cụm biểu tượng khay của màn hình chính khi thu gọn. Dải vẫn cho chuột bấm xuyên qua. Khi thanh tác vụ thiếu chỗ, app dùng dải dọc ở mép phải.
+- Nhấp chuột phải vào biểu tượng CPU Health ở khay và chọn **Khởi động cùng Windows** để bật hoặc tắt tự mở khi tài khoản của bạn đăng nhập. Tùy chọn mặc định tắt.
 - Chọn **Thoát** trong menu ở khay để đóng ứng dụng.
+
+## Dịch nhanh
+
+Nhấp chuột phải vào biểu tượng CPU Health ở khay hệ thống rồi mở **Cài đặt dịch…** để nhập khóa API. Địa chỉ qrouter mặc định là `http://10.70.39.149:20128` và model dịch văn bản là `Default`. Windows mã hóa khóa đã lưu theo tài khoản đang đăng nhập.
+
+- **Ctrl+Alt+T** dịch chữ đang bôi đen trong ứng dụng hiện tại. CPU Health dùng thao tác sao chép của ứng dụng đó và khôi phục clipboard sau khi lấy chữ.
+- **Ctrl+Alt+R** mở lớp khoanh vùng. Kéo chuột quanh đoạn chữ, thả chuột để dịch, hoặc nhấn `Esc` để hủy.
+
+Popup hiển thị văn bản gốc và bản dịch. Khi dịch một từ, popup hiện thêm phiên âm IPA và từ loại của từ gốc nếu model cung cấp. Tiếng Việt dịch sang tiếng Anh, các ngôn ngữ khác dịch sang tiếng Việt. Popup tự đóng sau 3 giây khi chuột ở ngoài và đặt lại bộ đếm nếu đưa chuột vào lại.
+
+Khi **Model đọc ảnh** để trống, CPU Health đọc chữ bằng OCR của Windows và gửi văn bản nhận được tới qrouter. Chất lượng và ngôn ngữ nhận dạng phụ thuộc các gói OCR đã cài trên máy. Nếu qrouter có model nhận ảnh hoạt động, nhập mã model vào **Model đọc ảnh** để gửi riêng vùng đã khoanh cho model chép chữ và dịch. Model này cần hỗ trợ `image_url` trên `POST /v1/chat/completions`.
 
 ## Mở widget
 
